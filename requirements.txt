@@ -6,3 +6,4 @@ playwright
 markdownify
 youtube-transcript-api
 pymupdf
+tavily-python

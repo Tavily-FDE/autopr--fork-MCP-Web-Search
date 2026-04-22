@@ -7,7 +7,7 @@ A powerful Model Context Protocol (MCP) server that provides AI agents with inte
 This MCP server provides **19 tools** for web interaction:
 
 ### 🔍 Search Tools
-- `search_web` - DuckDuckGo text search
+- `search_web` - Web search (Tavily or DuckDuckGo)
 - `search_news` - Latest news search
 - `search_images` - Image search
 - `search_youtube` - YouTube video search
@@ -66,6 +66,12 @@ pip install fastmcp ddgs httpx lxml playwright markdownify youtube-transcript-ap
 python -m playwright install chromium
 ```
 
+## Environment Variables
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `TAVILY_API_KEY` | No | Tavily API key. When set, `search_web` and `batch_search` use Tavily instead of DuckDuckGo. Get a free key at [app.tavily.com](https://app.tavily.com). |
+
 ## Configuration
 
 ### VS Code (GitHub Copilot)
@@ -94,7 +100,9 @@ Add to your `mcp_config.json`:
     "internet-search": {
       "command": "/path/to/.venv/Scripts/python.exe",
       "args": ["/path/to/search_server.py"],
-      "env": {}
+      "env": {
+        "TAVILY_API_KEY": "tvly-YOUR_API_KEY"
+      }
     }
   }
 }

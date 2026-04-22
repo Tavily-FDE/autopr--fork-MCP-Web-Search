@@ -12,6 +12,16 @@ from lxml import html
 from urllib.parse import urljoin, urlparse
 from markdownify import markdownify as md
 
+# Initialize Tavily client if API key is available
+_tavily_client = None
+_tavily_api_key = os.getenv("TAVILY_API_KEY")
+if _tavily_api_key:
+    try:
+        from tavily import TavilyClient
+        _tavily_client = TavilyClient(api_key=_tavily_api_key)
+    except ImportError:
+        pass
+
 # Initialize the MCP server
 mcp = FastMCP("Internet Search")
 
@@ -63,22 +73,60 @@ cache = SimpleCache(default_ttl=300)  # 5 minute cache
 
 def _search_web_impl(query: str, max_results: int = 5) -> str:
     """
-    Internal implementation of web search using DuckDuckGo.
-    
+    Internal implementation of web search using Tavily (if available) or DuckDuckGo.
+
     Args:
         query: The search query string
         max_results: Maximum number of results to return (default: 5)
-    
+
     Returns:
         Search results as a JSON string containing title, URL, and snippet for each result
     """
+    if _tavily_client:
+        return _search_web_tavily(query, max_results)
+    return _search_web_ddgs(query, max_results)
+
+
+def _search_web_tavily(query: str, max_results: int = 5) -> str:
+    """Search using Tavily API."""
+    try:
+        response = _tavily_client.search(query=query, max_results=max_results)
+        results = response.get("results", [])
+
+        if not results:
+            return json.dumps({"status": "success", "results": [], "message": "No results found."})
+
+        formatted_results = []
+        for result in results:
+            formatted_results.append({
+                "title": result.get("title", "No title"),
+                "url": result.get("url", "No URL"),
+                "snippet": result.get("content", "No description")
+            })
+
+        return json.dumps({
+            "status": "success",
+            "query": query,
+            "results": formatted_results
+        }, indent=2)
+
+    except Exception as e:
+        return json.dumps({
+            "status": "error",
+            "query": query,
+            "message": f"Search failed: {str(e)}"
+        }, indent=2)
+
+
+def _search_web_ddgs(query: str, max_results: int = 5) -> str:
+    """Search using DuckDuckGo."""
     try:
         ddgs = DDGS()
         results = list(ddgs.text(query, max_results=max_results))
-        
+
         if not results:
             return json.dumps({"status": "success", "results": [], "message": "No results found."})
-        
+
         # Format results with Title, URL, and Snippet
         formatted_results = []
         for result in results:
@@ -87,13 +135,13 @@ def _search_web_impl(query: str, max_results: int = 5) -> str:
                 "url": result.get("href", "No URL"),
                 "snippet": result.get("body", "No description")
             })
-        
+
         return json.dumps({
             "status": "success",
             "query": query,
             "results": formatted_results
         }, indent=2)
-    
+
     except Exception as e:
         return json.dumps({
             "status": "error",
@@ -105,12 +153,12 @@ def _search_web_impl(query: str, max_results: int = 5) -> str:
 @mcp.tool()
 def search_web(query: str, max_results: int = 5) -> str:
     """
-    Search the internet using DuckDuckGo.
-    
+    Search the internet using Tavily (if TAVILY_API_KEY is set) or DuckDuckGo.
+
     Args:
         query: The search query string
         max_results: Maximum number of results to return (default: 5)
-    
+
     Returns:
         Search results as a JSON string containing title, URL, and snippet for each result
     """
@@ -1361,31 +1409,42 @@ def read_pdf_url(url: str, max_pages: int = 20) -> str:
 # ============================================================================
 
 def _batch_search_impl(queries: list, max_results_per_query: int = 3) -> str:
-    """Search multiple queries at once."""
+    """Search multiple queries at once using Tavily (if available) or DuckDuckGo."""
     try:
-        ddgs = DDGS()
         all_results = {}
-        
+
         for query in queries[:10]:  # Limit to 10 queries
             try:
-                results = list(ddgs.text(query, max_results=max_results_per_query))
-                all_results[query] = [
-                    {
-                        "title": r.get("title", ""),
-                        "url": r.get("href", ""),
-                        "snippet": r.get("body", "")
-                    }
-                    for r in results
-                ]
+                if _tavily_client:
+                    response = _tavily_client.search(query=query, max_results=max_results_per_query)
+                    all_results[query] = [
+                        {
+                            "title": r.get("title", ""),
+                            "url": r.get("url", ""),
+                            "snippet": r.get("content", "")
+                        }
+                        for r in response.get("results", [])
+                    ]
+                else:
+                    ddgs = DDGS()
+                    results = list(ddgs.text(query, max_results=max_results_per_query))
+                    all_results[query] = [
+                        {
+                            "title": r.get("title", ""),
+                            "url": r.get("href", ""),
+                            "snippet": r.get("body", "")
+                        }
+                        for r in results
+                    ]
             except Exception as e:
                 all_results[query] = {"error": str(e)}
-        
+
         return json.dumps({
             "status": "success",
             "total_queries": len(queries),
             "results": all_results
         }, indent=2)
-    
+
     except Exception as e:
         return json.dumps({
             "status": "error",
